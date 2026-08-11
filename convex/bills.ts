@@ -1,12 +1,7 @@
 import { v } from "convex/values";
 import { mutation, query } from "./_generated/server";
 import { getAuthUserId } from "@convex-dev/auth/server";
-
-function toIso(y: number, m: number, d: number): string {
-  const last = new Date(y, m + 1, 0).getDate();
-  const clamped = Math.min(d, last);
-  return `${y}-${String(m + 1).padStart(2, "0")}-${String(clamped).padStart(2, "0")}`;
-}
+import { dueDateIso } from "./dates";
 
 export const listTemplates = query({
   args: {},
@@ -67,7 +62,7 @@ export const createTemplate = mutation({
       let yy = y;
       let mm = m + offset;
       if (mm > 11) { yy++; mm = 0; }
-      const dueDate = toIso(yy, mm, dueDay);
+      const dueDate = dueDateIso(yy, mm, dueDay);
       await ctx.db.insert("billPeriods", {
         userId,
         templateId,
@@ -145,7 +140,7 @@ export const generateMissingPeriods = mutation({
         let y = currentYear;
         let m = currentMonth + offset;
         if (m > 11) { y++; m = 0; }
-        const dueDate = toIso(y, m, template.dueDay);
+        const dueDate = dueDateIso(y, m, template.dueDay);
         if (seen.has(dueDate)) continue;
         await ctx.db.insert("billPeriods", {
           userId,
