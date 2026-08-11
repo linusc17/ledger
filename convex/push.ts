@@ -28,15 +28,26 @@ function configureVapid(): boolean {
   return true;
 }
 
+// One entry per (payload, device) send attempt. `endpoint` keeps only the
+// tail — enough to tell devices apart without logging the whole capability
+// URL. Returned up through actions so `npx convex run` can show exactly
+// what the push service said.
+type SendOutcome = {
+  tag: string;
+  endpoint: string;
+  status: number | null;
+  dropped?: boolean;
+};
+
 async function deliver(
   ctx: ActionCtx,
   userId: Id<"users">,
   payload: Payload,
   opts?: { ttl?: number },
-): Promise<number> {
+): Promise<{ sent: number; outcomes: SendOutcome[] }> {
   if (!configureVapid()) {
     console.error("VAPID keys missing — cannot send push");
-    return 0;
+    return { sent: 0, outcomes: [] };
   }
 
   const subscriptions = await ctx.runQuery(
@@ -45,9 +56,11 @@ async function deliver(
   );
 
   let sent = 0;
+  const outcomes: SendOutcome[] = [];
   for (const sub of subscriptions) {
+    const endpoint = sub.endpoint.slice(-10);
     try {
-      await webpush.sendNotification(
+      const res = await webpush.sendNotification(
         {
           endpoint: sub.endpoint,
           keys: { p256dh: sub.p256dh, auth: sub.auth },
@@ -59,6 +72,7 @@ async function deliver(
         { urgency: "high", ...(opts?.ttl !== undefined && { TTL: opts.ttl }) },
       );
       sent++;
+      outcomes.push({ tag: payload.tag, endpoint, status: res.statusCode });
     } catch (err) {
       const status = (err as { statusCode?: number }).statusCode;
       // 404/410 mean the browser threw the subscription away — app deleted,
@@ -67,12 +81,14 @@ async function deliver(
         await ctx.runMutation(internal.notifications.dropSubscription, {
           endpoint: sub.endpoint,
         });
+        outcomes.push({ tag: payload.tag, endpoint, status, dropped: true });
       } else {
         console.error("push failed", status, err);
+        outcomes.push({ tag: payload.tag, endpoint, status: status ?? null });
       }
     }
   }
-  return sent;
+  return { sent, outcomes };
 }
 
 export const sendClockOutReminder = internalAction({
@@ -97,6 +113,10 @@ const REMINDER_LEAD_DAYS = 3;
 // A reminder that can't be delivered by midnight (phone off) is dropped
 // rather than arriving stale the next morning: 6 PM send + 6 h = 12 AM.
 const BILL_REMINDER_TTL_SECONDS = 6 * 60 * 60;
+// iOS delivers near-simultaneous web pushes best-effort: one of two
+// back-to-back sends has been observed to vanish even after APNs said 201.
+// Spacing the pair keeps them from racing.
+const CONSECUTIVE_PUSH_GAP_MS = 15_000;
 
 type DueBill = {
   userId: Id<"users">;
@@ -163,18 +183,33 @@ export const sendBillReminders = internalAction({
     for (const bill of dueToday) bucketFor(bill.userId).due.push(bill);
     for (const bill of dueSoon) bucketFor(bill.userId).soon.push(bill);
 
+    const outcomes: SendOutcome[] = [];
     for (const [userId, buckets] of byUser) {
       if (buckets.due.length > 0) {
-        await deliver(ctx, userId, billPayload(buckets.due, "due", today), {
-          ttl: BILL_REMINDER_TTL_SECONDS,
-        });
+        const result = await deliver(
+          ctx,
+          userId,
+          billPayload(buckets.due, "due", today),
+          { ttl: BILL_REMINDER_TTL_SECONDS },
+        );
+        outcomes.push(...result.outcomes);
       }
       if (buckets.soon.length > 0) {
-        await deliver(ctx, userId, billPayload(buckets.soon, "soon", soon), {
-          ttl: BILL_REMINDER_TTL_SECONDS,
-        });
+        if (buckets.due.length > 0) {
+          await new Promise((resolve) =>
+            setTimeout(resolve, CONSECUTIVE_PUSH_GAP_MS),
+          );
+        }
+        const result = await deliver(
+          ctx,
+          userId,
+          billPayload(buckets.soon, "soon", soon),
+          { ttl: BILL_REMINDER_TTL_SECONDS },
+        );
+        outcomes.push(...result.outcomes);
       }
     }
+    return outcomes;
   },
 });
 
@@ -183,7 +218,7 @@ export const sendTest = action({
   handler: async (ctx): Promise<{ sent: number }> => {
     const userId = await getAuthUserId(ctx);
     if (!userId) throw new Error("not authenticated");
-    const sent = await deliver(ctx, userId, {
+    const { sent } = await deliver(ctx, userId, {
       title: "Notifications are on",
       body: "This is what a reminder will look like.",
       url: "/today",
