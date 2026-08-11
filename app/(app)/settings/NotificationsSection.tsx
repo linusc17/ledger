@@ -131,10 +131,10 @@ export function NotificationsSection() {
 
   return (
     <section className="mt-8 bg-bg-2 rounded-xl p-5">
-      <h3 className="text-sm font-medium text-muted mb-1">Clock-out reminders</h3>
+      <h3 className="text-sm font-medium text-muted mb-1">Reminders</h3>
       <p className="text-xs text-muted-foreground mb-3">
-        Get a nudge when a shift is done, even when Tally is closed. Each device
-        is set up separately.
+        Get a nudge when a shift is done and when a bill is coming due, even
+        when Tally is closed. Each device is set up separately.
       </p>
 
       <button
