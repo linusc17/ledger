@@ -6,6 +6,8 @@ import {
   query,
 } from "./_generated/server";
 import { getAuthUserId } from "@convex-dev/auth/server";
+import { dueDateIso } from "./dates";
+import type { Id } from "./_generated/dataModel";
 
 // One row per device — your Mac and your iPhone subscribe independently.
 export const saveSubscription = mutation({
@@ -71,6 +73,40 @@ export const dropSubscription = internalMutation({
       .withIndex("by_endpoint", (q) => q.eq("endpoint", endpoint))
       .first();
     if (row) await ctx.db.delete(row._id);
+  },
+});
+
+// All bills falling due on `date`, across users, unless already paid. A
+// missing billPeriods row counts as unpaid — reminders must not depend on
+// the client having generated periods. Table scan is fine at this scale.
+export const billsDueOn = internalQuery({
+  args: { date: v.string() },
+  handler: async (ctx, { date }) => {
+    const [year, month] = date.split("-").map(Number);
+    const templates = await ctx.db.query("billTemplates").collect();
+    const due: Array<{
+      userId: Id<"users">;
+      name: string;
+      amount: number;
+      approximate: boolean;
+    }> = [];
+    for (const template of templates) {
+      if (dueDateIso(year, month - 1, template.dueDay) !== date) continue;
+      const period = await ctx.db
+        .query("billPeriods")
+        .withIndex("by_template_date", (q) =>
+          q.eq("templateId", template._id).eq("dueDate", date),
+        )
+        .first();
+      if (period?.paid) continue;
+      due.push({
+        userId: template.userId,
+        name: template.name,
+        amount: period?.amount ?? template.amount,
+        approximate: template.variableAmount && period?.amount === undefined,
+      });
+    }
+    return due;
   },
 });
 
