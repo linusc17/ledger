@@ -7,6 +7,7 @@ import { internal } from "./_generated/api";
 import { getAuthUserId } from "@convex-dev/auth/server";
 import type { ActionCtx } from "./_generated/server";
 import type { Id } from "./_generated/dataModel";
+import { addDaysIso, phTodayIso, shortDate } from "./dates";
 
 type Payload = {
   title: string;
@@ -31,6 +32,7 @@ async function deliver(
   ctx: ActionCtx,
   userId: Id<"users">,
   payload: Payload,
+  opts?: { ttl?: number },
 ): Promise<number> {
   if (!configureVapid()) {
     console.error("VAPID keys missing — cannot send push");
@@ -51,6 +53,10 @@ async function deliver(
           keys: { p256dh: sub.p256dh, auth: sub.auth },
         },
         JSON.stringify(payload),
+        // High urgency asks the push service to deliver now instead of
+        // batching for battery — the closest a web app gets to
+        // time-sensitive delivery.
+        { urgency: "high", ...(opts?.ttl !== undefined && { TTL: opts.ttl }) },
       );
       sent++;
     } catch (err) {
@@ -87,6 +93,91 @@ export const sendClockOutReminder = internalAction({
   },
 });
 
+const REMINDER_LEAD_DAYS = 3;
+// A reminder that can't be delivered by midnight (phone off) is dropped
+// rather than arriving stale the next morning: 6 PM send + 6 h = 12 AM.
+const BILL_REMINDER_TTL_SECONDS = 6 * 60 * 60;
+
+type DueBill = {
+  userId: Id<"users">;
+  name: string;
+  amount: number;
+  approximate: boolean;
+};
+
+function peso(n: number, approximate: boolean): string {
+  return `${approximate ? "~" : ""}₱${n.toLocaleString("en-US")}`;
+}
+
+function billPayload(
+  bills: DueBill[],
+  bucket: "due" | "soon",
+  date: string,
+): Payload {
+  const when = bucket === "due" ? "today" : `in ${REMINDER_LEAD_DAYS} days`;
+  const dateSuffix = bucket === "soon" ? ` · ${shortDate(date)}` : "";
+  const tag = `bills-${bucket}-${date}`;
+  if (bills.length === 1) {
+    const bill = bills[0];
+    return {
+      title: `${bill.name} is due ${when}`,
+      body: `${peso(bill.amount, bill.approximate)}${dateSuffix}`,
+      url: "/bills",
+      tag,
+    };
+  }
+  const total = bills.reduce((sum, b) => sum + b.amount, 0);
+  const anyApproximate = bills.some((b) => b.approximate);
+  const list = bills
+    .map((b) => `${b.name} ${peso(b.amount, b.approximate)}`)
+    .join(" · ");
+  return {
+    title: `${bills.length} bills due ${when}`,
+    body: `${list} — ${peso(total, anyApproximate)} total${dateSuffix}`,
+    url: "/bills",
+    tag,
+  };
+}
+
+export const sendBillReminders = internalAction({
+  args: { todayOverride: v.optional(v.string()) },
+  handler: async (ctx, { todayOverride }) => {
+    const today = todayOverride ?? phTodayIso(Date.now());
+    const soon = addDaysIso(today, REMINDER_LEAD_DAYS);
+    const dueToday = await ctx.runQuery(internal.notifications.billsDueOn, {
+      date: today,
+    });
+    const dueSoon = await ctx.runQuery(internal.notifications.billsDueOn, {
+      date: soon,
+    });
+
+    const byUser = new Map<Id<"users">, { due: DueBill[]; soon: DueBill[] }>();
+    const bucketFor = (userId: Id<"users">) => {
+      let bucket = byUser.get(userId);
+      if (!bucket) {
+        bucket = { due: [], soon: [] };
+        byUser.set(userId, bucket);
+      }
+      return bucket;
+    };
+    for (const bill of dueToday) bucketFor(bill.userId).due.push(bill);
+    for (const bill of dueSoon) bucketFor(bill.userId).soon.push(bill);
+
+    for (const [userId, buckets] of byUser) {
+      if (buckets.due.length > 0) {
+        await deliver(ctx, userId, billPayload(buckets.due, "due", today), {
+          ttl: BILL_REMINDER_TTL_SECONDS,
+        });
+      }
+      if (buckets.soon.length > 0) {
+        await deliver(ctx, userId, billPayload(buckets.soon, "soon", soon), {
+          ttl: BILL_REMINDER_TTL_SECONDS,
+        });
+      }
+    }
+  },
+});
+
 export const sendTest = action({
   args: {},
   handler: async (ctx): Promise<{ sent: number }> => {
@@ -94,7 +185,7 @@ export const sendTest = action({
     if (!userId) throw new Error("not authenticated");
     const sent = await deliver(ctx, userId, {
       title: "Notifications are on",
-      body: "This is what a clock-out reminder will look like.",
+      body: "This is what a reminder will look like.",
       url: "/today",
       tag: "tally-test",
     });
