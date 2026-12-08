@@ -37,14 +37,9 @@ export default function WarmQueries() {
   useQuery(api.bills.listTemplates, skip);
   useQuery(api.bills.listPeriods, skip);
 
-  // Spending — only the current month. The month picker is page-local state,
+  // Month — only the current month. The month picker is page-local state,
   // and paging back to an older month is a genuine load.
-  useQuery(api.spending.listCategories, skip);
-  useQuery(api.spending.listMonth, isAuthenticated ? { month } : "skip");
-  useQuery(api.spending.monthSummary, isAuthenticated ? { month } : "skip");
-
-  // Balances
-  useQuery(api.accounts.summary, skip);
+  useQuery(api.month.summary, isAuthenticated ? { month, today: date } : "skip");
 
   return null;
 }

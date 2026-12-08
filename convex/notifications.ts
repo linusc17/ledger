@@ -110,6 +110,25 @@ export const billsDueOn = internalQuery({
   },
 });
 
+// Users with at least one active account who haven't updated balances on
+// `date` — the month-end nudge skips anyone who already closed the month.
+export const monthEndRecipients = internalQuery({
+  args: { date: v.string() },
+  handler: async (ctx, { date }) => {
+    const accounts = await ctx.db.query("accounts").collect();
+    const userIds = [...new Set(accounts.filter((a) => !a.archivedAt).map((a) => a.userId))];
+    const out: Id<"users">[] = [];
+    for (const userId of userIds) {
+      const checks = await ctx.db
+        .query("balanceChecks")
+        .withIndex("by_user", (q) => q.eq("userId", userId))
+        .collect();
+      if (!checks.some((c) => c.checkDate === date)) out.push(userId);
+    }
+    return out;
+  },
+});
+
 // Returns null when the reminder should be skipped — the usual case being
 // that you already clocked out before the shift ran its length.
 export const clockOutReminder = internalQuery({

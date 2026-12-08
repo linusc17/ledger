@@ -3,7 +3,7 @@
 import { useMutation, useQuery } from "convex/react";
 import { api } from "@/convex/_generated/api";
 import { Doc, Id } from "@/convex/_generated/dataModel";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { cn } from "@/lib/cn";
 import { IconCheck, IconArrow, IconPlus, IconTrash } from "@/components/icons";
 import { todayLocal, formatShort, ordinal } from "@/lib/date";
@@ -11,6 +11,7 @@ import { peso } from "@/lib/currency";
 import { SkeletonList } from "@/components/skeleton";
 import AnimatedList from "@/components/motion/animated-list";
 import { Button } from "@/components/ui/button";
+import { UpdateBalancesNudge } from "@/components/update-balances-nudge";
 import {
   Drawer,
   DrawerClose,
@@ -38,6 +39,8 @@ export default function BillsPage() {
   const deleteTemplate = useMutation(api.bills.deleteTemplate);
 
   const [payingPeriod, setPayingPeriod] = useState<Doc<"billPeriods"> | null>(null);
+  const [nudge, setNudge] = useState<string | null>(null);
+  const dismissNudge = useCallback(() => setNudge(null), []);
   const [payingTemplate, setPayingTemplate] = useState<Doc<"billTemplates"> | null>(null);
   const [editor, setEditor] = useState<TemplateEditorState>({ mode: "closed" });
 
@@ -68,9 +71,10 @@ export default function BillsPage() {
   async function confirmPay(amount: number) {
     if (!payingPeriod) return;
     await updatePeriodAmount({ periodId: payingPeriod._id, amount });
-    await markPaid({ periodId: payingPeriod._id });
+    await markPaid({ periodId: payingPeriod._id, paidDate: todayLocal() });
     setPayingPeriod(null);
     setPayingTemplate(null);
+    setNudge("Marked as paid.");
   }
 
   async function saveTemplate(data: TemplateFormData) {
@@ -142,6 +146,8 @@ export default function BillsPage() {
         onDelete={removeTemplate}
         onClose={() => setEditor({ mode: "closed" })}
       />
+
+      <UpdateBalancesNudge message={nudge} onDismiss={dismissNudge} />
     </main>
   );
 }

@@ -1,7 +1,7 @@
 import { v } from "convex/values";
 import { mutation, query } from "./_generated/server";
 import { getAuthUserId } from "@convex-dev/auth/server";
-import { dueDateIso } from "./dates";
+import { dueDateIso, phTodayIso } from "./dates";
 
 export const listTemplates = query({
   args: {},
@@ -168,7 +168,8 @@ export const markPaid = mutation({
     if (!period || period.userId !== userId) throw new Error("not found");
     await ctx.db.patch(periodId, {
       paid: true,
-      paidDate: paidDate ?? new Date().toISOString().slice(0, 10),
+      paidDate: paidDate ?? phTodayIso(Date.now()),
+      paidAt: Date.now(),
     });
   },
 });
@@ -180,7 +181,7 @@ export const markUnpaid = mutation({
     if (!userId) throw new Error("not authenticated");
     const period = await ctx.db.get(periodId);
     if (!period || period.userId !== userId) throw new Error("not found");
-    await ctx.db.patch(periodId, { paid: false, paidDate: undefined });
+    await ctx.db.patch(periodId, { paid: false, paidDate: undefined, paidAt: undefined });
   },
 });
 

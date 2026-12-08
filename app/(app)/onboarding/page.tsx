@@ -539,7 +539,7 @@ function AccountsStep({
       </h2>
       <p className="text-muted-foreground text-sm mb-6">
         Add your accounts and what each has right now — cash, GCash, bank. You can skip
-        and add them later. We&rsquo;ll use these to catch spending you forget to log.
+        and add them later. We&rsquo;ll use these to work out what you spend and save each month.
       </p>
 
       {drafts.length > 0 && (

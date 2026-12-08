@@ -71,6 +71,7 @@ export default defineSchema({
     amount: v.optional(v.number()),
     received: v.boolean(),
     receivedDate: v.optional(v.string()),
+    receivedAt: v.optional(v.number()),
   })
     .index("by_user", ["userId"])
     .index("by_client_date", ["clientId", "payDate"]),
@@ -99,6 +100,7 @@ export default defineSchema({
     amount: v.optional(v.number()),
     paid: v.boolean(),
     paidDate: v.optional(v.string()),
+    paidAt: v.optional(v.number()),
   })
     .index("by_user", ["userId"])
     .index("by_template_date", ["templateId", "dueDate"]),
@@ -134,5 +136,8 @@ export default defineSchema({
     userId: v.id("users"),
     checkDate: v.string(),
     netWorth: v.number(),
+    balances: v.optional(
+      v.array(v.object({ accountId: v.id("accounts"), amount: v.number() })),
+    ),
   }).index("by_user", ["userId"]),
 });

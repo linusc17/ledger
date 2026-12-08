@@ -1,4 +1,4 @@
-import { IconToday, IconIncome, IconBills, IconSpending, IconBalances, IconSettings } from "@/components/icons";
+import { IconToday, IconIncome, IconBills, IconBalances, IconSettings } from "@/components/icons";
 
 // Order is meaningful: page transitions derive their direction from an index
 // comparison, so moving an entry changes which way the app slides.
@@ -6,8 +6,7 @@ export const TABS = [
   { href: "/today", label: "Today", Icon: IconToday, hideable: true },
   { href: "/income", label: "Income", Icon: IconIncome, hideable: true },
   { href: "/bills", label: "Bills", Icon: IconBills, hideable: true },
-  { href: "/spending", label: "Spending", Icon: IconSpending, hideable: true },
-  { href: "/balances", label: "Balances", Icon: IconBalances, hideable: true },
+  { href: "/balances", label: "Month", Icon: IconBalances, hideable: true },
   { href: "/settings", label: "Settings", Icon: IconSettings, hideable: false },
 ] as const;
 

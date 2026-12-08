@@ -2,6 +2,7 @@ import { v } from "convex/values";
 import { mutation, query, MutationCtx } from "./_generated/server";
 import { Doc } from "./_generated/dataModel";
 import { getAuthUserId } from "@convex-dev/auth/server";
+import { phTodayIso } from "./dates";
 
 function toIso(y: number, m: number, d: number): string {
   const last = new Date(y, m + 1, 0).getDate();
@@ -106,7 +107,8 @@ export const markReceived = mutation({
     if (!period || period.userId !== userId) throw new Error("not found");
     await ctx.db.patch(periodId, {
       received: true,
-      receivedDate: receivedDate ?? new Date().toISOString().slice(0, 10),
+      receivedDate: receivedDate ?? phTodayIso(Date.now()),
+      receivedAt: Date.now(),
     });
   },
 });
@@ -118,7 +120,7 @@ export const markPending = mutation({
     if (!userId) throw new Error("not authenticated");
     const period = await ctx.db.get(periodId);
     if (!period || period.userId !== userId) throw new Error("not found");
-    await ctx.db.patch(periodId, { received: false, receivedDate: undefined });
+    await ctx.db.patch(periodId, { received: false, receivedDate: undefined, receivedAt: undefined });
   },
 });
 

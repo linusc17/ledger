@@ -11,4 +11,14 @@ crons.daily(
   {},
 );
 
+// 12:00 UTC is 8:00 PM Philippine time, two hours clear of the bill pushes
+// so iOS doesn't drop one of a near-simultaneous pair. It only sends on the
+// last day of the month.
+crons.daily(
+  "month-end balance reminder",
+  { hourUTC: 12, minuteUTC: 0 },
+  internal.push.sendMonthEndReminder,
+  {},
+);
+
 export default crons;

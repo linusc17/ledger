@@ -3,7 +3,7 @@
 import { useMutation, useQuery } from "convex/react";
 import { api } from "@/convex/_generated/api";
 import { Doc } from "@/convex/_generated/dataModel";
-import { useEffect, useMemo, useState, useRef } from "react";
+import { useCallback, useEffect, useMemo, useState, useRef } from "react";
 import { cn } from "@/lib/cn";
 import { IconCheck, IconArrow, IconPlus } from "@/components/icons";
 import { todayLocal, formatShort, formatMonth, ordinal, monthOf } from "@/lib/date";
@@ -20,6 +20,7 @@ import {
   DrawerTitle,
 } from "@/components/ui/drawer";
 import { OtherIncomeDrawer, type OtherIncomeEditorState } from "./OtherIncomeDrawer";
+import { UpdateBalancesNudge } from "@/components/update-balances-nudge";
 
 export default function IncomePage() {
   const clients = useQuery(api.clients.listMine);
@@ -37,6 +38,8 @@ export default function IncomePage() {
   const [receivingPeriod, setReceivingPeriod] = useState<Doc<"payPeriods"> | null>(null);
   const [receivingClient, setReceivingClient] = useState<Doc<"clients"> | null>(null);
   const [otherEditor, setOtherEditor] = useState<OtherIncomeEditorState>({ mode: "closed" });
+  const [nudge, setNudge] = useState<string | null>(null);
+  const dismissNudge = useCallback(() => setNudge(null), []);
 
   const periodsByClient = useMemo(() => {
     const m = new Map<string, Doc<"payPeriods">[]>();
@@ -56,9 +59,10 @@ export default function IncomePage() {
   async function confirmReceive(amount: number) {
     if (!receivingPeriod) return;
     await updateAmount({ periodId: receivingPeriod._id, amount });
-    await markReceived({ periodId: receivingPeriod._id });
+    await markReceived({ periodId: receivingPeriod._id, receivedDate: todayLocal() });
     setReceivingPeriod(null);
     setReceivingClient(null);
+    setNudge("Marked as received.");
   }
 
   async function handleSaveOther(data: {
@@ -69,6 +73,7 @@ export default function IncomePage() {
   }) {
     if (otherEditor.mode === "create") {
       await createOther(data);
+      setNudge("Income added.");
     } else if (otherEditor.mode === "edit") {
       await updateOther({ entryId: otherEditor.entry._id, ...data });
     }
@@ -172,6 +177,8 @@ export default function IncomePage() {
         onDelete={handleDeleteOther}
         onClose={() => setOtherEditor({ mode: "closed" })}
       />
+
+      <UpdateBalancesNudge message={nudge} onDismiss={dismissNudge} />
     </main>
   );
 }

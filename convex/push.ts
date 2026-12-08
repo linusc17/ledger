@@ -8,6 +8,7 @@ import { getAuthUserId } from "@convex-dev/auth/server";
 import type { ActionCtx } from "./_generated/server";
 import type { Id } from "./_generated/dataModel";
 import { addDaysIso, phTodayIso, shortDate } from "./dates";
+import { isLastDayOfMonth } from "./monthMath";
 
 type Payload = {
   title: string;
@@ -208,6 +209,39 @@ export const sendBillReminders = internalAction({
         );
         outcomes.push(...result.outcomes);
       }
+    }
+    return outcomes;
+  },
+});
+
+// Sent on the evening of a month's last day so the month closes on real
+// balances. Dropped at midnight if undelivered: a late nudge is wrong-month.
+const MONTH_END_TTL_SECONDS = 4 * 60 * 60;
+
+export const sendMonthEndReminder = internalAction({
+  args: { todayOverride: v.optional(v.string()) },
+  handler: async (ctx, { todayOverride }) => {
+    const today = todayOverride ?? phTodayIso(Date.now());
+    if (!isLastDayOfMonth(today)) return [];
+    const monthName = new Date(`${today}T00:00:00Z`).toLocaleDateString("en-US", {
+      month: "long",
+      timeZone: "UTC",
+    });
+    const userIds = await ctx.runQuery(internal.notifications.monthEndRecipients, { date: today });
+    const outcomes: SendOutcome[] = [];
+    for (const userId of userIds) {
+      const result = await deliver(
+        ctx,
+        userId,
+        {
+          title: `Close out ${monthName}`,
+          body: `Update your balances so ${monthName} ends on the right number.`,
+          url: "/balances?update=1",
+          tag: `month-end-${today.slice(0, 7)}`,
+        },
+        { ttl: MONTH_END_TTL_SECONDS },
+      );
+      outcomes.push(...result.outcomes);
     }
     return outcomes;
   },
